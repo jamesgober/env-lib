@@ -5,11 +5,17 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use env_lib::Env;
+use env_lib::{Env, Error};
 use proptest::prelude::*;
 
+/// Names `Env::set` accepts. `JG_0` is not one of them: it means the
+/// variable `0`, and a name cannot start with a digit.
 fn name() -> impl Strategy<Value = String> {
-    "[A-Za-z_][A-Za-z0-9_]{0,20}"
+    "[A-Za-z_][A-Za-z0-9_]{0,20}".prop_filter("a digit follows the prefix", |name| {
+        !name
+            .strip_prefix("JG_")
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    })
 }
 
 fn value() -> impl Strategy<Value = String> {
@@ -49,6 +55,16 @@ fn env_of(vars: &[(String, String)]) -> Env {
         env.set(k, v.clone()).unwrap();
     }
     env
+}
+
+#[test]
+fn test_prefix_followed_by_a_digit_is_refused() {
+    let mut env = Env::new();
+    assert!(matches!(
+        env.set("JG_0", "v"),
+        Err(Error::InvalidKey { .. })
+    ));
+    assert!(env.is_empty());
 }
 
 proptest! {
